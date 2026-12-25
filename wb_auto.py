@@ -161,10 +161,16 @@ def run_checkin(headers, endpoint):
 
     credit = dig(unwrap(cbody), "credit")
     if credit is not None:
-        # 状态接口的 streak_days / total_credits 与客户端「成长计划」连登天数不是同一套口径，
-        # 且存在字段自相矛盾，汇报中一律不展示，只报本次实际到账积分。
+        _, fresh = post(endpoint + "/v2/billing/meter/checkin-activity-status", headers)
+        s = unwrap(fresh)
+        bonus = "，且为连签奖励日" if dig(s, "is_streak_day") else ""
+        streak = dig(s, "streak_days")
+        cum = dig(s, "total_credits")
+        tail = ""
+        if streak is not None:
+            tail = "（连续 %s 天%s）" % (streak, "，累计 %s 积分" % cum if cum is not None else "")
         return True, {"result": "CLAIMED", "credit": credit,
-                      "report": "成功领取 %s 积分" % credit}
+                      "report": "成功领取 %s 积分%s%s" % (credit, bonus, tail)}
 
     if isinstance(cbody, dict) and ("code" in cbody or "msg" in cbody):
         return False, {"result": "ERROR",
@@ -196,10 +202,13 @@ def _fmt_eta(arrive_at, server_now):
 
 
 def _fmt_already(status, via="今日已签过"):
-    # 只报今日到账；streak_days / total_credits 与客户端成长计划口径不一致，不展示。
     parts = []
     if dig(status, "today_credit") is not None:
         parts.append("今日 +%s" % dig(status, "today_credit"))
+    if dig(status, "streak_days") is not None:
+        parts.append("连续 %s 天" % dig(status, "streak_days"))
+    if dig(status, "total_credits") is not None:
+        parts.append("累计 %s 积分" % dig(status, "total_credits"))
     return "%s（%s）" % (via, "，".join(parts)) if parts else via
 
 

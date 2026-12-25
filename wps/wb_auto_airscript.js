@@ -146,8 +146,9 @@ function unwrap(body) {
 function fmtAlready(status, via) {
   if (!via) via = "今日已签过";
   var parts = [];
-  // streak_days / total_credits 与客户端成长计划口径不一致，不展示
   if (dig(status, "today_credit") !== null) parts.push("今日 +" + dig(status, "today_credit"));
+  if (dig(status, "streak_days") !== null) parts.push("连续 " + dig(status, "streak_days") + " 天");
+  if (dig(status, "total_credits") !== null) parts.push("累计 " + dig(status, "total_credits") + " 积分");
   return parts.length ? via + "（" + parts.join("，") + "）" : via;
 }
 
@@ -203,7 +204,16 @@ function runCheckin(headers, endpoint) {
 
   var credit = dig(unwrap(cbody), "credit");
   if (credit !== null && credit !== undefined) {
-    return [true, { result: "CLAIMED", report: "成功领取 " + credit + " 积分" }];
+    var rf2 = post(endpoint + "/v2/billing/meter/checkin-activity-status", headers);
+    var s = unwrap(rf2[1]);
+    var bonus = dig(s, "is_streak_day") ? "，且为连签奖励日" : "";
+    var streak = dig(s, "streak_days");
+    var cum = dig(s, "total_credits");
+    var tail = "";
+    if (streak !== null) {
+      tail = "（连续 " + streak + " 天" + (cum !== null ? "，累计 " + cum + " 积分" : "") + "）";
+    }
+    return [true, { result: "CLAIMED", report: "成功领取 " + credit + " 积分" + bonus + tail }];
   }
 
   if (cbody && typeof cbody === "object" && (cbody.code !== undefined || cbody.msg !== undefined)) {

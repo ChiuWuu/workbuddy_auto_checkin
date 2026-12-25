@@ -1,0 +1,53 @@
+name: 同步上游更新
+
+on:
+  schedule:
+    # cron 为 UTC；每天两次，互为备份（GitHub 高负载时可能延迟或丢弃）
+    - cron: "17 2,14 * * *"   # 北京 10:17 / 22:17
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出本仓库
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: 合并上游 main
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/FXmonkey/workbuddy_auto_checkin.git
+          git fetch upstream main
+
+          local_head=$(git rev-parse HEAD)
+          upstream_head=$(git rev-parse upstream/main)
+          if [ "$local_head" = "$upstream_head" ] || git merge-base --is-ancestor "$upstream_head" "$local_head"; then
+            echo "本仓库已包含上游最新提交（${upstream_head:0:8}）"
+            exit 0
+          fi
+
+          if git merge --ff-only upstream/main; then
+            echo "快进同步完成"
+          else
+            echo "本仓库有独有提交，尝试普通合并；若冲突则中止，不覆盖本地改动"
+            git merge --no-edit upstream/main
+          fi
+
+          if [ "$local_head" = "$(git rev-parse HEAD)" ]; then
+            echo "无新增提交"
+            exit 0
+          fi
+          git push origin main
+          echo "同步完成，当前 HEAD：$(git rev-parse --short HEAD)"
